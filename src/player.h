@@ -27,6 +27,8 @@ typedef struct Player {
     int gold;
     int attack;
     int defense;
+    int magic_shield_used;
+    int magic_shield_active;
     int x, y;
     int inventory[INVENTORY_SIZE];
     Equipment equipment[EQUIPMENT_SLOTS];

@@ -84,7 +84,7 @@ int main(void) {
             case MENU_SEARCH_ITEM: if (require_player(player)) search_inventory(player, names); break;
             case MENU_DIARY: if (require_player(player)) write_diary(player, &time, names); break;
             case MENU_ENCYCLOPEDIA: { char word[MAX_NAME_LEN]; printf("Введите поисковое слово: "); if (!read_text(word, sizeof(word)) || !word[0]) puts("Поисковое слово не должно быть пустым."); else process_encyclopedia(word); break; }
-            case MENU_ADVENTURE: if (require_player(player)) run_adventure(player, &time); break;
+            case MENU_ADVENTURE: if (require_player(player)) run_adventure(player, &time, names); break;
             case MENU_DELETE_ID: if (require_player(player)) delete_by_id(player); break;
             case MENU_EQUIPMENT: if (require_player(player)) manage_equipment(player); break;
             default: puts("Такого пункта меню нет.");

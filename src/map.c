@@ -2,6 +2,7 @@
 #include <stdio.h>
 #include <ctype.h>
 #include <stdlib.h>
+#include <string.h>
 
 #define MIN_MAP_SIZE 5
 #define MAX_MAP_SIZE 30
@@ -23,152 +24,428 @@
 #define TRAP_NONE 0
 #define TRAP_HIDDEN 1
 #define TRAP_EXPOSED 2
+#define MOVE_STAMINA_COST 1
+#define INTERACTION_STAMINA_COST 2
+#define FLOOR_STAMINA_COST 5
+#define BASE_FLOOR_REWARD 10
+#define LAST_EVENT_SIZE ENTITY_EVENT_MAX
 
 static void free_grid(char ***grid, int height) {
-    if (!*grid) return;
+    if (!grid || !*grid) return;
     for (int y = 0; y < height; y++) free((*grid)[y]);
-    free(*grid); *grid = NULL;
+    free(*grid);
+    *grid = NULL;
 }
 
-static char **alloc_chars(int h, int w) {
-    char **a = calloc((size_t)h, sizeof(*a)); if (!a) return NULL;
-    for (int y = 0; y < h; y++) if (!(a[y] = malloc((size_t)w))) { free_grid(&a, h); return NULL; }
-    return a;
+static char **alloc_chars(int height, int width) {
+    char **grid = calloc((size_t)height, sizeof(*grid));
+    if (!grid) return NULL;
+    for (int y = 0; y < height; y++) {
+        grid[y] = malloc((size_t)width);
+        if (!grid[y]) {
+            free_grid(&grid, height);
+            return NULL;
+        }
+    }
+    return grid;
 }
 
-static unsigned char **alloc_traps(int h, int w) {
-    unsigned char **a = calloc((size_t)h, sizeof(*a)); if (!a) return NULL;
-    for (int y = 0; y < h; y++) if (!(a[y] = calloc((size_t)w, 1))) { for (int i = 0; i < h; i++) free(a[i]); free(a); return NULL; }
-    return a;
+static unsigned char **alloc_traps(int height, int width) {
+    unsigned char **traps = calloc((size_t)height, sizeof(*traps));
+    if (!traps) return NULL;
+    for (int y = 0; y < height; y++) {
+        traps[y] = calloc((size_t)width, sizeof(*traps[y]));
+        if (!traps[y]) {
+            for (int i = 0; i < height; i++) free(traps[i]);
+            free(traps);
+            return NULL;
+        }
+    }
+    return traps;
 }
 
 Map *create_map(void) {
-    Map *m = calloc(1, sizeof(*m));
-    if (!m) puts("Не удалось выделить память под структуру карты.");
-    return m;
+    Map *map = calloc(1, sizeof(*map));
+    if (!map) puts("Не удалось выделить память под структуру карты.");
+    return map;
 }
 
-static void clear_map_data(Map *m) {
-    if (!m) return;
-    free_entities(&m->entities);
-    if (m->traps) { for (int y = 0; y < m->height; y++) free(m->traps[y]); free(m->traps); m->traps = NULL; }
-    free_grid(&m->cells, m->height); m->width = m->height = 0;
+static void clear_map_data(Map *map) {
+    if (!map) return;
+
+    free_entities(&map->entities);
+
+    if (map->traps) {
+        for (int y = 0; y < map->height; y++) free(map->traps[y]);
+        free(map->traps);
+        map->traps = NULL;
+    }
+
+    free_grid(&map->cells, map->height);
+    map->width = 0;
+    map->height = 0;
 }
 
 void free_map(Map **map) {
     if (!map || !*map) return;
     clear_map_data(*map);
     printf("Память структуры по адресу %p освобождена\n", (void *)*map);
-    free(*map); *map = NULL;
+    free(*map);
+    *map = NULL;
 }
 
-static int random_floor(const Map *m, int ex, int ey, int *rx, int *ry) {
+static int random_floor(const Map *map, int excluded_x, int excluded_y,
+                        int *result_x, int *result_y) {
     int count = 0;
-    for (int y = 1; y < m->height - 1; y++) for (int x = 1; x < m->width - 1; x++)
-        if (m->cells[y][x] == TILE_FLOOR && m->traps[y][x] == TRAP_NONE && (x != ex || y != ey)) count++;
-    if (!count) return 0;
-    int selected = rand() % count;
-    for (int y = 1; y < m->height - 1; y++) for (int x = 1; x < m->width - 1; x++)
-        if (m->cells[y][x] == TILE_FLOOR && m->traps[y][x] == TRAP_NONE && (x != ex || y != ey)) {
-            if (!selected--) { *rx = x; *ry = y; return 1; }
+    for (int y = 1; y < map->height - 1; y++) {
+        for (int x = 1; x < map->width - 1; x++) {
+            if (map->cells[y][x] == TILE_FLOOR &&
+                map->traps[y][x] == TRAP_NONE &&
+                (x != excluded_x || y != excluded_y))
+                count++;
         }
+    }
+
+    if (!count) return 0;
+
+    int selected = rand() % count;
+    for (int y = 1; y < map->height - 1; y++) {
+        for (int x = 1; x < map->width - 1; x++) {
+            if (map->cells[y][x] != TILE_FLOOR ||
+                map->traps[y][x] != TRAP_NONE ||
+                (x == excluded_x && y == excluded_y))
+                continue;
+
+            if (selected-- == 0) {
+                *result_x = x;
+                *result_y = y;
+                return 1;
+            }
+        }
+    }
     return 0;
 }
 
-int generate_map(Map *m, int upstairs, Player *p) {
-    if (!m || !p) return 0;
-    clear_map_data(m);
-    m->height = rand() % (MAX_MAP_SIZE - MIN_MAP_SIZE + 1) + MIN_MAP_SIZE;
-    m->width = rand() % (MAX_MAP_SIZE - MIN_MAP_SIZE + 1) + MIN_MAP_SIZE;
-    m->cells = alloc_chars(m->height, m->width); m->traps = alloc_traps(m->height, m->width);
-    if (!m->cells || !m->traps) { clear_map_data(m); return 0; }
-    int obstacles = rand() % (MAX_OBSTACLE_PERCENT - MIN_OBSTACLE_PERCENT + 1) + MIN_OBSTACLE_PERCENT;
-    for (int y = 0; y < m->height; y++) for (int x = 0; x < m->width; x++)
-        m->cells[y][x] = (!x || !y || x == m->width - 1 || y == m->height - 1) ? TILE_WALL :
-            rand() % PERCENT_BASE < obstacles ? (rand() % 2 ? TILE_TREE : TILE_ROCK) : TILE_FLOOR;
+int generate_map(Map *map, int create_upstairs, Player *player) {
+    if (!map || !player) return 0;
+
+    clear_map_data(map);
+
+    map->height = rand() % (MAX_MAP_SIZE - MIN_MAP_SIZE + 1) + MIN_MAP_SIZE;
+    map->width = rand() % (MAX_MAP_SIZE - MIN_MAP_SIZE + 1) + MIN_MAP_SIZE;
+    map->cells = alloc_chars(map->height, map->width);
+    map->traps = alloc_traps(map->height, map->width);
+
+    if (!map->cells || !map->traps) {
+        clear_map_data(map);
+        return 0;
+    }
+
+    int obstacles = rand() % (MAX_OBSTACLE_PERCENT - MIN_OBSTACLE_PERCENT + 1)
+                    + MIN_OBSTACLE_PERCENT;
+
+    for (int y = 0; y < map->height; y++) {
+        for (int x = 0; x < map->width; x++) {
+            if (!x || !y || x == map->width - 1 || y == map->height - 1)
+                map->cells[y][x] = TILE_WALL;
+            else if (rand() % PERCENT_BASE < obstacles)
+                map->cells[y][x] = rand() % 2 ? TILE_TREE : TILE_ROCK;
+            else
+                map->cells[y][x] = TILE_FLOOR;
+        }
+    }
+
     int floors = 0;
-    for (int y = 1; y < m->height - 1; y++) for (int x = 1; x < m->width - 1; x++) floors += m->cells[y][x] == TILE_FLOOR;
-    while (floors < (upstairs ? 3 : 2)) {
-        int done = 0;
-        for (int y = 1; y < m->height - 1 && !done; y++) for (int x = 1; x < m->width - 1; x++)
-            if (m->cells[y][x] == TILE_TREE || m->cells[y][x] == TILE_ROCK) { m->cells[y][x] = TILE_FLOOR; floors++; done = 1; break; }
-        if (!done) { clear_map_data(m); return 0; }
+    for (int y = 1; y < map->height - 1; y++)
+        for (int x = 1; x < map->width - 1; x++)
+            floors += map->cells[y][x] == TILE_FLOOR;
+
+    while (floors < (create_upstairs ? 3 : 2)) {
+        int changed = 0;
+        for (int y = 1; y < map->height - 1 && !changed; y++) {
+            for (int x = 1; x < map->width - 1; x++) {
+                if (map->cells[y][x] == TILE_TREE || map->cells[y][x] == TILE_ROCK) {
+                    map->cells[y][x] = TILE_FLOOR;
+                    floors++;
+                    changed = 1;
+                    break;
+                }
+            }
+        }
+        if (!changed) {
+            clear_map_data(map);
+            return 0;
+        }
     }
-    int dx, dy;
-    if (!random_floor(m, -1, -1, &p->x, &p->y) || !random_floor(m, p->x, p->y, &dx, &dy)) { clear_map_data(m); return 0; }
-    m->cells[dy][dx] = TILE_DOWN;
-    if (upstairs) {
-        const int vx[4] = {0, 1, 0, -1}, vy[4] = {-1, 0, 1, 0}; int cx[4], cy[4], n = 0;
-        for (int i = 0; i < 4; i++) { int x = p->x + vx[i], y = p->y + vy[i]; if (x > 0 && x < m->width - 1 && y > 0 && y < m->height - 1 && m->cells[y][x] == TILE_FLOOR) { cx[n] = x; cy[n++] = y; } }
-        if (n) m->cells[cy[rand() % n]][cx[rand() % n]] = TILE_UP;
+
+    int down_x, down_y;
+    if (!random_floor(map, -1, -1, &player->x, &player->y) ||
+        !random_floor(map, player->x, player->y, &down_x, &down_y)) {
+        clear_map_data(map);
+        return 0;
     }
-    int traps = rand() % (MAX_TRAP_PERCENT - MIN_TRAP_PERCENT + 1) + MIN_TRAP_PERCENT;
-    for (int y = 1; y < m->height - 1; y++) for (int x = 1; x < m->width - 1; x++)
-        if (m->cells[y][x] == TILE_FLOOR && (x != p->x || y != p->y) && rand() % PERCENT_BASE < traps) m->traps[y][x] = TRAP_HIDDEN;
-    if (!generate_entities(&m->entities, m->cells, m->traps,
-                           m->width, m->height, p->x, p->y, m->depth)) {
-        clear_map_data(m);
+    map->cells[down_y][down_x] = TILE_DOWN;
+
+    if (create_upstairs) {
+        const int dx[4] = {0, 1, 0, -1};
+        const int dy[4] = {-1, 0, 1, 0};
+        int candidates_x[4], candidates_y[4], count = 0;
+
+        for (int i = 0; i < 4; i++) {
+            int x = player->x + dx[i];
+            int y = player->y + dy[i];
+            if (x > 0 && x < map->width - 1 &&
+                y > 0 && y < map->height - 1 &&
+                map->cells[y][x] == TILE_FLOOR) {
+                candidates_x[count] = x;
+                candidates_y[count] = y;
+                count++;
+            }
+        }
+
+        if (count) {
+            int selected = rand() % count;
+            map->cells[candidates_y[selected]][candidates_x[selected]] = TILE_UP;
+        }
+    }
+
+    int trap_percent = rand() % (MAX_TRAP_PERCENT - MIN_TRAP_PERCENT + 1)
+                       + MIN_TRAP_PERCENT;
+    for (int y = 1; y < map->height - 1; y++) {
+        for (int x = 1; x < map->width - 1; x++) {
+            if (map->cells[y][x] == TILE_FLOOR &&
+                (x != player->x || y != player->y) &&
+                rand() % PERCENT_BASE < trap_percent)
+                map->traps[y][x] = TRAP_HIDDEN;
+        }
+    }
+
+    if (!generate_entities(&map->entities, map->cells, map->traps,
+                           map->width, map->height,
+                           player->x, player->y, map->depth)) {
+        clear_map_data(map);
+        return 0;
+    }
+
+    player->magic_shield_used = 0;
+    player->magic_shield_active = 0;
+    return 1;
+}
+
+static void draw_map(const Map *map, const Player *player,
+                     const GameTime *time, const char *last_event) {
+    printf("\n===== ПОДЗЕМЕЛЬЕ: ЭТАЖ %d =====\n", map->depth);
+    printf("HP: %d/%d | Выносливость: %d/%d | Атака: %d | Защита: %d\n",
+           player->hp, player->max_hp, player->stamina,
+           player->max_stamina, player->attack, player->defense);
+    printf("Золото: %d | Время: %02d:00 | Магический щит: %s\n",
+           player->gold, time->hour,
+           player->magic_shield_active ? "заряжен" :
+           player->magic_shield_used ? "израсходован" : "не активирован");
+
+    for (int y = 0; y < map->height; y++) {
+        for (int x = 0; x < map->width; x++)
+            putchar(x == player->x && y == player->y ? '@' : map->cells[y][x]);
+        putchar('\n');
+    }
+
+    puts("W/A/S/D - движение, Q - домой на U");
+    printf("Последнее событие: %s\n", last_event);
+}
+
+static int evacuate(Player *player, Map **map) {
+    puts("Герой обессилел. Спасательная служба доставляет его домой.");
+    player->gold /= 2;
+    free_map(map);
+    return 0;
+}
+
+static int next_floor(Map *map, Player *player, GameTime *time,
+                      int create_upstairs, AdventureStats *stats) {
+    player->stamina -= FLOOR_STAMINA_COST;
+    time->hour++;
+    if (time->hour >= HOURS_PER_DAY) {
+        time->hour = 0;
+        time->day++;
+    }
+
+    if (player->stamina <= 0 || time->hour == NIGHT_HOUR) return 0;
+
+    map->depth++;
+    if (!generate_map(map, create_upstairs, player)) {
+        puts("Не удалось создать новый этаж.");
+        return 0;
+    }
+
+    if (stats) stats->floor_reached = map->depth;
+
+    int reward = BASE_FLOOR_REWARD * map->depth;
+    player->gold += reward;
+    printf("Новый этаж %d. Получено золота: %d.\n", map->depth, reward);
+    return 1;
+}
+
+static int move_player(Map *map, Player *player, GameTime *time,
+                       int dx, int dy,
+                       char item_names[ITEM_COUNT][MAX_NAME_LEN],
+                       char *last_event, AdventureStats *stats) {
+    int x = player->x + dx;
+    int y = player->y + dy;
+
+    if (x < 0 || x >= map->width || y < 0 || y >= map->height) {
+        snprintf(last_event, LAST_EVENT_SIZE, "За пределами карты пройти нельзя.");
+        return 1;
+    }
+
+    char target = map->cells[y][x];
+    if (target == TILE_WALL) {
+        snprintf(last_event, LAST_EVENT_SIZE, "Путь преграждает стена.");
+        return 1;
+    }
+
+    Entity *entity = find_entity(&map->entities, x, y);
+    if (entity) {
+        if (player->stamina < INTERACTION_STAMINA_COST) {
+            player->stamina = 0;
+            snprintf(last_event, LAST_EVENT_SIZE,
+                     "Недостаточно выносливости для взаимодействия.");
+            return 0;
+        }
+
+        player->stamina -= INTERACTION_STAMINA_COST;
+        int result = interact_entity(&map->entities, map->cells, player,
+                                     x, y, item_names, last_event,
+                                     LAST_EVENT_SIZE, stats);
+        return result && player->hp > 0 && player->stamina > 0;
+    }
+
+    if (target == TILE_TREE || target == TILE_ROCK ||
+        target == '+' || target == 'M') {
+        snprintf(last_event, LAST_EVENT_SIZE,
+                 "Объект на карте не удалось распознать.");
+        return 1;
+    }
+
+    player->stamina -= MOVE_STAMINA_COST;
+    if (map->traps[y][x] == TRAP_HIDDEN) {
+        map->traps[y][x] = TRAP_EXPOSED;
+        map->cells[y][x] = TILE_CRACKED;
+        player->x = x;
+        player->y = y;
+        snprintf(last_event, LAST_EVENT_SIZE, "Осторожно, скрипучий пол!");
+    } else if (map->traps[y][x] == TRAP_EXPOSED) {
+        if (rand() % PERCENT_BASE < SAFE_PASS_PERCENT) {
+            player->x = x;
+            player->y = y;
+            snprintf(last_event, LAST_EVENT_SIZE,
+                     "Пол скрипит! Вы прошли безопасно.");
+        } else {
+            snprintf(last_event, LAST_EVENT_SIZE,
+                     "Пол проломился! Вы падаете на следующий этаж.");
+            if (!next_floor(map, player, time, 0, stats)) return 0;
+        }
+    } else {
+        player->x = x;
+        player->y = y;
+        if (target == TILE_DOWN) {
+            snprintf(last_event, LAST_EVENT_SIZE,
+                     "Вы спустились по лестнице.");
+            if (!next_floor(map, player, time, 1, stats)) return 0;
+        } else {
+            snprintf(last_event, LAST_EVENT_SIZE, "Вы переместились.");
+        }
+    }
+
+    return player->stamina > 0 && time->hour != NIGHT_HOUR;
+}
+
+static int read_adventure_command(char *command, size_t size) {
+    printf("Ваш ход: ");
+    if (!read_text(command, size) || !command[0] || command[1]) {
+        puts("Введите одну клавишу: W, A, S, D или Q.");
+        return 0;
+    }
+    command[0] = (char)toupper((unsigned char)command[0]);
+    if (command[0] != 'W' && command[0] != 'A' &&
+        command[0] != 'S' && command[0] != 'D' &&
+        command[0] != 'Q') {
+        puts("Неизвестная команда. Используйте W, A, S, D или Q.");
         return 0;
     }
     return 1;
 }
 
-static void draw_map(const Map *m, const Player *p, const GameTime *t) {
-    printf("\n===== ПОДЗЕМЕЛЬЕ: ЭТАЖ %d =====\nHP: %d/%d | Выносливость: %d/%d | Золото: %d | Время: %02d:00\n", m->depth, p->hp, p->max_hp, p->stamina, p->max_stamina, p->gold, t->hour);
-    for (int y = 0; y < m->height; y++) { for (int x = 0; x < m->width; x++) putchar(x == p->x && y == p->y ? '@' : m->cells[y][x]); putchar('\n'); }
-    puts("W/A/S/D - движение, Q - домой на U");
-}
-
-static int evacuate(Player *p, Map **m) {
-    puts("Герой обессилел. Спасательная служба доставляет его домой.");
-    p->gold /= 2; free_map(m); return 0;
-}
-
-static int next_floor(Map *m, Player *p, GameTime *t, int upstairs) {
-    p->stamina -= 5; t->hour++;
-    if (t->hour >= HOURS_PER_DAY) { t->hour = 0; t->day++; }
-    if (p->stamina <= 0 || t->hour == NIGHT_HOUR) return 0;
-    m->depth++;
-    if (!generate_map(m, upstairs, p)) { puts("Не удалось создать новый этаж."); return 0; }
-    p->gold += BASE_FLOOR_REWARD * m->depth;
-    printf("Новый этаж %d. Получено золота: %d.\n", m->depth, BASE_FLOOR_REWARD * m->depth);
-    return 1;
-}
-
-static int move_player(Map *m, Player *p, GameTime *t, int dx, int dy) {
-    int x = p->x + dx, y = p->y + dy;
-    if (x < 0 || x >= m->width || y < 0 || y >= m->height) { puts("За пределами карты пройти нельзя."); return 1; }
-    char target = m->cells[y][x];
-    if (target == TILE_WALL || target == TILE_TREE || target == TILE_ROCK) { puts("Путь преграждает препятствие."); return 1; }
-    p->stamina--;
-    if (m->traps[y][x] == TRAP_HIDDEN) { m->traps[y][x] = TRAP_EXPOSED; m->cells[y][x] = TILE_CRACKED; p->x = x; p->y = y; puts("Осторожно, скрипучий пол!"); }
-    else if (m->traps[y][x] == TRAP_EXPOSED) {
-        if (rand() % PERCENT_BASE < SAFE_PASS_PERCENT) { p->x = x; p->y = y; puts("Пол скрипит! Вы прошли безопасно."); }
-        else { puts("Пол проломился! Вы падаете на следующий этаж."); if (!next_floor(m, p, t, 0)) return 0; }
-    } else { p->x = x; p->y = y; if (target == TILE_DOWN) { puts("Вы спустились по лестнице."); if (!next_floor(m, p, t, 1)) return 0; } }
-    return p->stamina > 0 && t->hour != NIGHT_HOUR;
-}
-
-void run_adventure(Player *p, GameTime *t) {
-    if (!p) { puts("Сначала создайте персонажа."); return; }
-    if (p->stamina <= 0 || t->hour == NIGHT_HOUR) { puts("Нельзя отправиться в поход: нет сил или уже ночь."); return; }
-    Map *m = create_map(); if (!m) return; m->depth = 1;
-    if (!generate_map(m, 1, p)) { puts("Не удалось создать подземелье."); free_map(&m); return; }
-    puts("Вы отправились в подземелье. Найдите лестницу D.");
-    int active = 1;
-    while (active) {
-        char command[MAX_INPUT_LEN]; draw_map(m, p, t); printf("Ваш ход: ");
-        if (!read_text(command, sizeof(command)) || !command[0] || command[1]) { puts("Введите одну клавишу: W, A, S, D или Q."); continue; }
-        switch (toupper((unsigned char)command[0])) {
-            case 'Q': if (m->cells[p->y][p->x] == TILE_UP) { puts("Вы вернулись домой."); active = 0; } else puts("Домой можно вернуться только с лестницы U."); break;
-            case 'W': active = move_player(m, p, t, 0, -1); break;
-            case 'A': active = move_player(m, p, t, -1, 0); break;
-            case 'S': active = move_player(m, p, t, 0, 1); break;
-            case 'D': active = move_player(m, p, t, 1, 0); break;
-            default: puts("Неизвестная команда. Используйте W, A, S, D или Q.");
-        }
-        if (p->stamina <= 0 || t->hour == NIGHT_HOUR) { evacuate(p, &m); active = 0; }
+void run_adventure(Player *player, GameTime *time,
+                   char item_names[ITEM_COUNT][MAX_NAME_LEN]) {
+    if (!player || !time || !item_names) {
+        puts("Не удалось начать приключение: отсутствуют необходимые данные.");
+        return;
     }
-    if (m) free_map(&m);
+    if (player->stamina <= 0 || time->hour == NIGHT_HOUR) {
+        puts("Нельзя отправиться в поход: нет сил или уже ночь.");
+        return;
+    }
+
+    Map *map = create_map();
+    if (!map) return;
+    map->depth = 1;
+
+    AdventureStats stats = {0, 0, 1};
+    char last_event[LAST_EVENT_SIZE] = "Вы отправились в подземелье.";
+    char command[MAX_INPUT_LEN];
+    int active = 1;
+
+    if (!generate_map(map, 1, player)) {
+        puts("Не удалось создать подземелье.");
+        free_map(&map);
+        return;
+    }
+
+    puts("Вы отправились в подземелье. Найдите лестницу D.");
+
+    while (active) {
+        draw_map(map, player, time, last_event);
+
+        if (!read_adventure_command(command, sizeof(command)))
+            continue;
+
+        switch (command[0]) {
+            case 'Q':
+                if (map->cells[player->y][player->x] == TILE_UP) {
+                    snprintf(last_event, sizeof(last_event),
+                             "Вы вернулись домой.");
+                    active = 0;
+                } else {
+                    snprintf(last_event, sizeof(last_event),
+                             "Домой можно вернуться только с лестницы U.");
+                }
+                break;
+            case 'W':
+                active = move_player(map, player, time, 0, -1,
+                                     item_names, last_event, &stats);
+                break;
+            case 'A':
+                active = move_player(map, player, time, -1, 0,
+                                     item_names, last_event, &stats);
+                break;
+            case 'S':
+                active = move_player(map, player, time, 0, 1,
+                                     item_names, last_event, &stats);
+                break;
+            case 'D':
+                active = move_player(map, player, time, 1, 0,
+                                     item_names, last_event, &stats);
+                break;
+        }
+
+        if (player->hp <= 0 || player->stamina <= 0 ||
+            time->hour == NIGHT_HOUR) {
+            evacuate(player, &map);
+            active = 0;
+        }
+    }
+
+    stats.floor_reached = map ? map->depth : stats.floor_reached;
+    if (map) free_map(&map);
     puts("Приключение завершено. Вы вернулись в меню фермы.");
 }

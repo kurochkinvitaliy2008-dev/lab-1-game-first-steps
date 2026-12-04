@@ -156,14 +156,41 @@ static int calculate_damage(int attack, int defense) {
     return damage > 0 ? damage : 1;
 }
 
+static void activate_magic_shield(Player *player, char *message,
+                                   size_t message_size) {
+    if (!player->magic_shield_used &&
+        player->hp > 0 && player->hp * 2 < player->max_hp) {
+        player->magic_shield_used = 1;
+        player->magic_shield_active = 1;
+        snprintf(message, message_size,
+                 "HP ниже 50%%. Магический щит активирован.");
+    }
+}
+
 static void monster_attack(Entity *monster, Player *player,
                            char *event, size_t event_size) {
+    if (player->magic_shield_active) {
+        player->magic_shield_active = 0;
+        snprintf(event, event_size,
+                 "Магический щит полностью заблокировал атаку монстра!");
+        return;
+    }
+
     int damage = calculate_damage(monster->attack, player->defense);
     player->hp -= damage;
     if (player->hp < 0) player->hp = 0;
-    snprintf(event, event_size,
+
+    char damage_event[128];
+    char shield_event[128] = "";
+    snprintf(damage_event, sizeof(damage_event),
              "Монстр нанёс %d урона. HP: %d/%d.",
              damage, player->hp, player->max_hp);
+    activate_magic_shield(player, shield_event, sizeof(shield_event));
+
+    if (shield_event[0])
+        snprintf(event, event_size, "%s %s", damage_event, shield_event);
+    else
+        snprintf(event, event_size, "%s", damage_event);
 }
 
 static void defeat_monster(Entity *monster, char **cells, Player *player,
