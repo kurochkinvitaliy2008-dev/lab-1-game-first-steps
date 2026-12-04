@@ -50,6 +50,7 @@ Map *create_map(void) {
 
 static void clear_map_data(Map *m) {
     if (!m) return;
+    free_entities(&m->entities);
     if (m->traps) { for (int y = 0; y < m->height; y++) free(m->traps[y]); free(m->traps); m->traps = NULL; }
     free_grid(&m->cells, m->height); m->width = m->height = 0;
 }
@@ -104,6 +105,11 @@ int generate_map(Map *m, int upstairs, Player *p) {
     int traps = rand() % (MAX_TRAP_PERCENT - MIN_TRAP_PERCENT + 1) + MIN_TRAP_PERCENT;
     for (int y = 1; y < m->height - 1; y++) for (int x = 1; x < m->width - 1; x++)
         if (m->cells[y][x] == TILE_FLOOR && (x != p->x || y != p->y) && rand() % PERCENT_BASE < traps) m->traps[y][x] = TRAP_HIDDEN;
+    if (!generate_entities(&m->entities, m->cells, m->traps,
+                           m->width, m->height, p->x, p->y, m->depth)) {
+        clear_map_data(m);
+        return 0;
+    }
     return 1;
 }
 
@@ -140,7 +146,7 @@ static int move_player(Map *m, Player *p, GameTime *t, int dx, int dy) {
         if (rand() % PERCENT_BASE < SAFE_PASS_PERCENT) { p->x = x; p->y = y; puts("Пол скрипит! Вы прошли безопасно."); }
         else { puts("Пол проломился! Вы падаете на следующий этаж."); if (!next_floor(m, p, t, 0)) return 0; }
     } else { p->x = x; p->y = y; if (target == TILE_DOWN) { puts("Вы спустились по лестнице."); if (!next_floor(m, p, t, 1)) return 0; } }
-    return p->stamina > 0 && t->hour < 2;
+    return p->stamina > 0 && t->hour != NIGHT_HOUR;
 }
 
 void run_adventure(Player *p, GameTime *t) {
