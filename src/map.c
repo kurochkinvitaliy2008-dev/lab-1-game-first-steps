@@ -253,9 +253,12 @@ static void draw_map(const Map *map, const Player *player,
     printf("Последнее событие: %s\n", last_event);
 }
 
-static int evacuate(Player *player, Map **map) {
+static int evacuate(Player *player, Map **map, GameTime *time) {
     puts("Герой обессилел. Спасательная служба доставляет его домой.");
     player->gold /= 2;
+    time->day++;
+    time->hour = START_HOUR;
+    rest_player(player);
     free_map(map);
     return 0;
 }
@@ -283,6 +286,31 @@ static int next_floor(Map *map, Player *player, GameTime *time,
     player->gold += reward;
     printf("Новый этаж %d. Получено золота: %d.\n", map->depth, reward);
     return 1;
+}
+
+static void write_adventure_report(const Player *player,
+                                   const GameTime *time,
+                                   const AdventureStats *stats,
+                                   const char *reason) {
+    FILE *file = fopen("data/diary.txt", "a");
+    if (!file) file = fopen("diary.txt", "a");
+    if (!file) {
+        puts("Не удалось открыть diary.txt для записи отчёта о походе.");
+        return;
+    }
+
+    fprintf(file,
+            "===== Отчёт о походе =====\n"
+            "Фермер: %s\n"
+            "Завершение: %s\n"
+            "День: %d\n"
+            "Этаж: %d\n"
+            "Добыто ресурсов: %d\n"
+            "Побеждено монстров: %d\n\n",
+            player->name, reason, time->day, stats->floor_reached,
+            stats->resources_gathered, stats->monsters_defeated);
+    fclose(file);
+    puts("Отчёт о походе добавлен в diary.txt.");
 }
 
 static int move_player(Map *map, Player *player, GameTime *time,
@@ -320,7 +348,7 @@ static int move_player(Map *map, Player *player, GameTime *time,
     }
 
     if (target == TILE_TREE || target == TILE_ROCK ||
-        target == '+' || target == 'M') {
+        target == ENTITY_SYMBOL_HEAL || target == ENTITY_SYMBOL_MONSTER) {
         snprintf(last_event, LAST_EVENT_SIZE,
                  "Объект на карте не удалось распознать.");
         return 1;
@@ -394,6 +422,7 @@ void run_adventure(Player *player, GameTime *time,
     char last_event[LAST_EVENT_SIZE] = "Вы отправились в подземелье.";
     char command[MAX_INPUT_LEN];
     int active = 1;
+    int evacuated = 0;
 
     if (!generate_map(map, 1, player)) {
         puts("Не удалось создать подземелье.");
@@ -440,12 +469,16 @@ void run_adventure(Player *player, GameTime *time,
 
         if (player->hp <= 0 || player->stamina <= 0 ||
             time->hour == NIGHT_HOUR) {
-            evacuate(player, &map);
+            evacuate(player, &map, time);
             active = 0;
+            evacuated = 1;
         }
     }
 
     stats.floor_reached = map ? map->depth : stats.floor_reached;
+    write_adventure_report(player, time, &stats,
+                           evacuated ? "экстренная эвакуация" : "штатный выход");
+
     if (map) free_map(&map);
     puts("Приключение завершено. Вы вернулись в меню фермы.");
 }

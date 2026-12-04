@@ -7,6 +7,11 @@
 #define MIN_EXTRA_ENTITIES 1
 #define ENTITY_AREA_DIVISOR 100
 
+static int scale_entity_stat(int base_value, int depth) {
+    int multiplier = PERCENT_BASE + (depth - 1) * ENTITY_LEVEL_MULTIPLIER;
+    return (base_value * multiplier + PERCENT_BASE - 1) / PERCENT_BASE;
+}
+
 static int is_available_floor(char **cells, unsigned char **traps,
                               int x, int y, int player_x, int player_y) {
     return cells[y][x] == '.' && traps[y][x] == 0 &&
@@ -40,13 +45,13 @@ static int place_extra_entity(EntityArray *array, char **cells,
             e->is_alive = 1;
 
             if (type == ENT_HEAL) {
-                e->symbol = '+';
+                e->symbol = ENTITY_SYMBOL_HEAL;
             } else {
-                e->symbol = 'M';
-                e->max_hp = ENTITY_MONSTER_BASE_HP + depth * 5;
+                e->symbol = ENTITY_SYMBOL_MONSTER;
+                e->max_hp = scale_entity_stat(ENTITY_MONSTER_BASE_HP, depth);
                 e->hp = e->max_hp;
-                e->attack = ENTITY_MONSTER_BASE_ATTACK + depth * 2;
-                e->defense = ENTITY_MONSTER_BASE_DEFENSE + depth;
+                e->attack = scale_entity_stat(ENTITY_MONSTER_BASE_ATTACK, depth);
+                e->defense = scale_entity_stat(ENTITY_MONSTER_BASE_DEFENSE, depth);
                 e->gold_reward = ENTITY_GOLD_BASE * depth;
             }
 
@@ -70,7 +75,7 @@ int generate_entities(EntityArray *array, char **cells,
     int free_floors = 0;
     for (int y = 1; y < height - 1; y++) {
         for (int x = 1; x < width - 1; x++) {
-            if (cells[y][x] == 'T' || cells[y][x] == 'R') resources++;
+            if (cells[y][x] == ENTITY_SYMBOL_TREE || cells[y][x] == ENTITY_SYMBOL_ROCK) resources++;
             if (is_available_floor(cells, traps, x, y, player_x, player_y))
                 free_floors++;
         }
@@ -93,17 +98,18 @@ int generate_entities(EntityArray *array, char **cells,
     int index = 0;
     for (int y = 1; y < height - 1; y++) {
         for (int x = 1; x < width - 1; x++) {
-            if (cells[y][x] != 'T' && cells[y][x] != 'R') continue;
+            if (cells[y][x] != ENTITY_SYMBOL_TREE && cells[y][x] != ENTITY_SYMBOL_ROCK) continue;
 
             Entity *e = &array->items[index++];
-            e->type = cells[y][x] == 'T' ? ENT_TREE : ENT_ROCK;
+            e->type = cells[y][x] == ENTITY_SYMBOL_TREE ? ENT_TREE : ENT_ROCK;
             e->symbol = cells[y][x];
             e->x = x;
             e->y = y;
             e->is_alive = 1;
             e->drop_item_id = e->type == ENT_TREE ? ITEM_WOOD : ITEM_STONE;
-            e->max_hp = ENTITY_RESOURCE_BASE_HP * depth;
-            if (e->type == ENT_ROCK) e->max_hp += ENTITY_ROCK_HP_BONUS * depth;
+            int base_hp = ENTITY_RESOURCE_BASE_HP;
+            if (e->type == ENT_ROCK) base_hp += ENTITY_ROCK_HP_BONUS;
+            e->max_hp = scale_entity_stat(base_hp, depth);
             e->hp = e->max_hp;
         }
     }

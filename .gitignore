@@ -5,3 +5,4 @@ main
 *.vs/
 diary.txt
 output.txt
+data/diary.txt
