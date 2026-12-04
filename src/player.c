@@ -18,6 +18,7 @@ Player *create_player(char names[ITEM_COUNT][MAX_NAME_LEN]) {
     printf("Введите имя персонажа: ");
     if (!read_text(p->name, sizeof(p->name)) || !p->name[0]) strcpy(p->name, "Фермер");
     p->max_hp = p->hp = BASE_HP; p->max_stamina = p->stamina = BASE_STAMINA; p->gold = 0;
+    p->attack = 5; p->defense = 2;
     { const int start[INVENTORY_SIZE] = {ITEM_SHOVEL, ITEM_HOE, ITEM_EMPTY, ITEM_STONE, ITEM_EMPTY, ITEM_SEEDS, ITEM_WATERING_CAN, ITEM_EMPTY, ITEM_WOOD, ITEM_EMPTY}; memcpy(p->inventory, start, sizeof(start)); }
     (void)names;
     puts("Персонаж создан."); return p;
@@ -36,7 +37,7 @@ void show_inventory(const Player *p, char names[ITEM_COUNT][MAX_NAME_LEN]) {
 void show_player_card(const Player *p, const GameTime *game_time, char names[ITEM_COUNT][MAX_NAME_LEN]) {
     time_t now = time(NULL); struct tm *t = localtime(&now);
     puts("\n===== КАРТОЧКА ПЕРСОНАЖА =====");
-    printf("Имя: %s\nЗдоровье: %d/%d\nВыносливость: %d/%d\nЗолото: %d\n", p->name, p->hp, p->max_hp, p->stamina, p->max_stamina, p->gold);
+    printf("Имя: %s\nЗдоровье: %d/%d\nВыносливость: %d/%d\nАтака: %d\nЗащита: %d\nЗолото: %d\n", p->name, p->hp, p->max_hp, p->stamina, p->max_stamina, p->attack, p->defense, p->gold);
     printf("Игровое время: день %d, %02d:00\n", game_time->day, game_time->hour);
     if (t) printf("Дата: %02d.%02d.%04d %02d:%02d\n", t->tm_mday, t->tm_mon + 1, t->tm_year + 1900, t->tm_hour, t->tm_min);
     puts("Инвентарь:"); show_inventory(p, names);
