@@ -140,3 +140,127 @@ Entity *find_entity(EntityArray *array, int x, int y) {
     }
     return NULL;
 }
+
+static int add_inventory_item(Player *player, int item_id) {
+    for (int i = 0; i < INVENTORY_SIZE; i++) {
+        if (player->inventory[i] == ITEM_EMPTY) {
+            player->inventory[i] = item_id;
+            return i;
+        }
+    }
+    return -1;
+}
+
+static int calculate_damage(int attack, int defense) {
+    int damage = attack - defense / 2;
+    return damage > 0 ? damage : 1;
+}
+
+static void monster_attack(Entity *monster, Player *player,
+                           char *event, size_t event_size) {
+    int damage = calculate_damage(monster->attack, player->defense);
+    player->hp -= damage;
+    if (player->hp < 0) player->hp = 0;
+    snprintf(event, event_size,
+             "Монстр нанёс %d урона. HP: %d/%d.",
+             damage, player->hp, player->max_hp);
+}
+
+static void defeat_monster(Entity *monster, char **cells, Player *player,
+                           char item_names[ITEM_COUNT][MAX_NAME_LEN],
+                           char *event, size_t event_size,
+                           AdventureStats *stats) {
+    monster->is_alive = 0;
+    cells[monster->y][monster->x] = '.';
+    player->gold += monster->gold_reward;
+    if (stats) stats->monsters_defeated++;
+
+    char reward[96] = "";
+    if (rand() % PERCENT_BASE < ENTITY_TROPHY_CHANCE) {
+        int slot = add_inventory_item(player, ITEM_SEEDS);
+        if (slot >= 0)
+            snprintf(reward, sizeof(reward), " Получен трофей: %s.",
+                     item_names[ITEM_SEEDS]);
+        else
+            snprintf(reward, sizeof(reward), " Рюкзак полон: трофей не помещается.");
+    }
+
+    snprintf(event, event_size,
+             "Монстр побеждён! Получено золота: %d.%s",
+             monster->gold_reward, reward);
+}
+
+int interact_entity(EntityArray *array, char **cells, Player *player,
+                    int x, int y,
+                    char item_names[ITEM_COUNT][MAX_NAME_LEN],
+                    char *last_event, size_t event_size,
+                    AdventureStats *stats) {
+    Entity *e = find_entity(array, x, y);
+    if (!e || !cells || !player || !last_event || event_size == 0)
+        return 1;
+
+    if (e->type == ENT_TREE || e->type == ENT_ROCK) {
+        int damage = player->attack;
+        e->hp -= damage;
+        if (e->hp > 0) {
+            snprintf(last_event, event_size,
+                     "Нанесено %d урона объекту. Прочность: %d/%d.",
+                     damage, e->hp, e->max_hp);
+            return 1;
+        }
+
+        e->is_alive = 0;
+        cells[y][x] = '.';
+        int slot = add_inventory_item(player, e->drop_item_id);
+        if (stats) stats->resources_gathered++;
+        if (slot >= 0)
+            snprintf(last_event, event_size,
+                     "Ресурс разрушен. Получено: %s.",
+                     item_names[e->drop_item_id]);
+        else
+            snprintf(last_event, event_size,
+                     "Ресурс разрушен, но рюкзак полон! Предмет пропал.");
+        return 1;
+    }
+
+    if (e->type == ENT_HEAL) {
+        int old_hp = player->hp;
+        int old_stamina = player->stamina;
+        player->hp += ENTITY_HEAL_HP;
+        player->stamina += ENTITY_HEAL_STAMINA;
+        if (player->hp > player->max_hp) player->hp = player->max_hp;
+        if (player->stamina > player->max_stamina)
+            player->stamina = player->max_stamina;
+        player->x = x;
+        player->y = y;
+        e->is_alive = 0;
+        cells[y][x] = '.';
+        snprintf(last_event, event_size,
+                 "Собран целебный куст: +%d HP, +%d выносливости.",
+                 player->hp - old_hp, player->stamina - old_stamina);
+        return 1;
+    }
+
+    if (e->type == ENT_MONSTER) {
+        int damage = calculate_damage(player->attack, e->defense);
+        e->hp -= damage;
+        if (e->hp <= 0) {
+            defeat_monster(e, cells, player, item_names,
+                           last_event, event_size, stats);
+            return 1;
+        }
+
+        char player_event[128];
+        snprintf(player_event, sizeof(player_event),
+                 "Вы нанесли монстру %d урона. Его HP: %d/%d.",
+                 damage, e->hp, e->max_hp);
+        monster_attack(e, player, last_event, event_size);
+        char monster_event[ENTITY_EVENT_MAX];
+        snprintf(monster_event, sizeof(monster_event), "%s", last_event);
+        snprintf(last_event, event_size, "%s %s",
+                 player_event, monster_event);
+        return player->hp > 0 && player->stamina > 0;
+    }
+
+    return 1;
+}
