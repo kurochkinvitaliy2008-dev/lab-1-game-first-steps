@@ -1,10 +1,10 @@
-#ifndef PLAYER_H
+#ifndef PLAYER_H	
 #define PLAYER_H
 
 #include "utils.h"
 
 #define BASE_HP 100
-#define BASE_STAMINA 50
+#define BASE_STAMINA 100
 #define HELMET_HP_BONUS 20
 #define ARMOR_HP_BONUS 10
 #define ARMOR_STAMINA_BONUS 10

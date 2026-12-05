@@ -403,6 +403,42 @@ static int read_adventure_command(char *command, size_t size) {
     return 1;
 }
 
+static int update(Map **map, Player *player, GameTime *time,
+                  char command,
+                  char item_names[ITEM_COUNT][MAX_NAME_LEN],
+                  char *last_event, AdventureStats *stats) {
+    switch (command) {
+    case 'Q':
+        if ((*map)->cells[player->y][player->x] == TILE_UP) {
+            snprintf(last_event, LAST_EVENT_SIZE,
+                     "Вы вернулись домой.");
+            return 0;   /* завершить приключение */
+        }
+        snprintf(last_event, LAST_EVENT_SIZE,
+                 "Домой можно вернуться только с лестницы U.");
+        return 1;
+
+    case 'W':
+        return move_player(*map, player, time, 0, -1,
+                           item_names, last_event, stats);
+
+    case 'A':
+        return move_player(*map, player, time, -1, 0,
+                           item_names, last_event, stats);
+
+    case 'S':
+        return move_player(*map, player, time, 0, 1,
+                           item_names, last_event, stats);
+
+    case 'D':
+        return move_player(*map, player, time, 1, 0,
+                           item_names, last_event, stats);
+
+    default:
+        return 1;
+    }
+}
+
 void run_adventure(Player *player, GameTime *time,
                    char item_names[ITEM_COUNT][MAX_NAME_LEN]) {
     if (!player || !time || !item_names) {
@@ -432,40 +468,14 @@ void run_adventure(Player *player, GameTime *time,
 
     puts("Вы отправились в подземелье. Найдите лестницу D.");
 
-    while (active) {
+        while (active) {
         draw_map(map, player, time, last_event);
 
         if (!read_adventure_command(command, sizeof(command)))
             continue;
 
-        switch (command[0]) {
-            case 'Q':
-                if (map->cells[player->y][player->x] == TILE_UP) {
-                    snprintf(last_event, sizeof(last_event),
-                             "Вы вернулись домой.");
-                    active = 0;
-                } else {
-                    snprintf(last_event, sizeof(last_event),
-                             "Домой можно вернуться только с лестницы U.");
-                }
-                break;
-            case 'W':
-                active = move_player(map, player, time, 0, -1,
-                                     item_names, last_event, &stats);
-                break;
-            case 'A':
-                active = move_player(map, player, time, -1, 0,
-                                     item_names, last_event, &stats);
-                break;
-            case 'S':
-                active = move_player(map, player, time, 0, 1,
-                                     item_names, last_event, &stats);
-                break;
-            case 'D':
-                active = move_player(map, player, time, 1, 0,
-                                     item_names, last_event, &stats);
-                break;
-        }
+        active = update(&map, player, time, command[0],
+                        item_names, last_event, &stats);
 
         if (player->hp <= 0 || player->stamina <= 0 ||
             time->hour == NIGHT_HOUR) {
