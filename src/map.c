@@ -30,6 +30,8 @@
 #define BASE_FLOOR_REWARD 10
 #define LAST_EVENT_SIZE ENTITY_EVENT_MAX
 
+static time_t get_current_time(void) { return time(NULL); }
+
 static void free_grid(char ***grid, int height) {
     if (!grid || !*grid) return;
     for (int y = 0; y < height; y++) free((*grid)[y]);
@@ -280,8 +282,15 @@ static int next_floor(Map *map, Player *player, GameTime *time,
         return 0;
     }
 
-    if (stats) stats->floor_reached = map->depth;
-
+    if (stats) {
+        time_t now = get_current_time();
+        long long elapsed = (long long)difftime(now, stats->floor_started_at);
+        if (elapsed >= 0 && (stats->fastest_floor_seconds == 0 ||
+                             elapsed < stats->fastest_floor_seconds))
+            stats->fastest_floor_seconds = elapsed;
+        stats->floor_started_at = now;
+        stats->floor_reached = map->depth;
+    }
     int reward = BASE_FLOOR_REWARD * map->depth;
     player->gold += reward;
     printf("Новый этаж %d. Получено золота: %d.\n", map->depth, reward);
@@ -355,6 +364,7 @@ static int move_player(Map *map, Player *player, GameTime *time,
     }
 
     player->stamina -= MOVE_STAMINA_COST;
+    if (stats) stats->steps++;
     if (map->traps[y][x] == TRAP_HIDDEN) {
         map->traps[y][x] = TRAP_EXPOSED;
         map->cells[y][x] = TILE_CRACKED;
@@ -454,7 +464,9 @@ void run_adventure(Player *player, GameTime *time,
     if (!map) return;
     map->depth = 1;
 
-    AdventureStats stats = {0, 0, 1};
+    AdventureStats stats = {0};
+    stats.floor_reached = 1;
+    stats.floor_started_at = get_current_time();
     char last_event[LAST_EVENT_SIZE] = "Вы отправились в подземелье.";
     char command[MAX_INPUT_LEN];
     int active = 1;
@@ -466,6 +478,7 @@ void run_adventure(Player *player, GameTime *time,
         return;
     }
 
+    if (player->stats.max_floor < 1) player->stats.max_floor = 1;
     puts("Вы отправились в подземелье. Найдите лестницу D.");
 
         while (active) {
@@ -486,6 +499,21 @@ void run_adventure(Player *player, GameTime *time,
     }
 
     stats.floor_reached = map ? map->depth : stats.floor_reached;
+    player->stats.steps += stats.steps;
+    player->stats.wood_collected += stats.wood_collected;
+    player->stats.stone_collected += stats.stone_collected;
+    player->stats.medkits_collected += stats.medkits_collected;
+    player->stats.monsters_defeated += (unsigned long long)stats.monsters_defeated;
+    if (stats.floor_reached > player->stats.max_floor)
+        player->stats.max_floor = stats.floor_reached;
+    if (stats.max_damage_dealt > player->stats.max_damage_dealt)
+        player->stats.max_damage_dealt = stats.max_damage_dealt;
+    if (stats.max_damage_taken > player->stats.max_damage_taken)
+        player->stats.max_damage_taken = stats.max_damage_taken;
+    if (stats.fastest_floor_seconds > 0 &&
+        (player->stats.fastest_floor_seconds == 0 ||
+         stats.fastest_floor_seconds < player->stats.fastest_floor_seconds))
+        player->stats.fastest_floor_seconds = stats.fastest_floor_seconds;
     write_adventure_report(player, time, &stats,
                            evacuated ? "экстренная эвакуация" : "штатный выход");
 

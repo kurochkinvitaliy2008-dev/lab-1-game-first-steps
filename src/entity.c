@@ -174,7 +174,8 @@ static void activate_magic_shield(Player *player, char *message,
 }
 
 static void monster_attack(Entity *monster, Player *player,
-                           char *event, size_t event_size) {
+                           char *event, size_t event_size,
+                           AdventureStats *stats) {
     if (player->magic_shield_active) {
         player->magic_shield_active = 0;
         snprintf(event, event_size,
@@ -183,6 +184,8 @@ static void monster_attack(Entity *monster, Player *player,
     }
 
     int damage = calculate_damage(monster->attack, player->defense);
+    if (stats && damage > stats->max_damage_taken)
+        stats->max_damage_taken = damage;
     player->hp -= damage;
     if (player->hp < 0) player->hp = 0;
 
@@ -234,6 +237,8 @@ int interact_entity(EntityArray *array, char **cells, Player *player,
 
     if (e->type == ENT_TREE || e->type == ENT_ROCK) {
         int damage = player->attack;
+        if (stats && damage > stats->max_damage_dealt)
+            stats->max_damage_dealt = damage;
         e->hp -= damage;
         if (e->hp > 0) {
             snprintf(last_event, event_size,
@@ -245,7 +250,11 @@ int interact_entity(EntityArray *array, char **cells, Player *player,
         e->is_alive = 0;
         cells[y][x] = '.';
         int slot = add_inventory_item(player, e->drop_item_id);
-        if (stats) stats->resources_gathered++;
+        if (stats) {
+            stats->resources_gathered++;
+            if (e->type == ENT_TREE) stats->wood_collected++;
+            else stats->stone_collected++;
+        }
         if (slot >= 0)
             snprintf(last_event, event_size,
                      "Ресурс разрушен. Получено: %s.",
@@ -259,6 +268,7 @@ int interact_entity(EntityArray *array, char **cells, Player *player,
     if (e->type == ENT_HEAL) {
         int old_hp = player->hp;
         int old_stamina = player->stamina;
+        if (stats) stats->medkits_collected++;
         player->hp += ENTITY_HEAL_HP;
         player->stamina += ENTITY_HEAL_STAMINA;
         if (player->hp > player->max_hp) player->hp = player->max_hp;
@@ -276,6 +286,8 @@ int interact_entity(EntityArray *array, char **cells, Player *player,
 
     if (e->type == ENT_MONSTER) {
         int damage = calculate_damage(player->attack, e->defense);
+        if (stats && damage > stats->max_damage_dealt)
+            stats->max_damage_dealt = damage;
         e->hp -= damage;
         if (e->hp <= 0) {
             defeat_monster(e, cells, player, item_names,
@@ -287,7 +299,7 @@ int interact_entity(EntityArray *array, char **cells, Player *player,
         snprintf(player_event, sizeof(player_event),
                  "Вы нанесли монстру %d урона. Его HP: %d/%d.",
                  damage, e->hp, e->max_hp);
-        monster_attack(e, player, last_event, event_size);
+        monster_attack(e, player, last_event, event_size, stats);
         char monster_event[ENTITY_EVENT_MAX];
         snprintf(monster_event, sizeof(monster_event), "%s", last_event);
         snprintf(last_event, event_size, "%s %s",

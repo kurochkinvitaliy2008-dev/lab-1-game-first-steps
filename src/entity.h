@@ -2,6 +2,7 @@
 #define ENTITY_H
 
 #include "player.h"
+#include <time.h>
 
 #define ENTITY_SYMBOL_TREE 'T'
 #define ENTITY_SYMBOL_ROCK 'R'
@@ -50,6 +51,14 @@ typedef struct {
     int resources_gathered;
     int monsters_defeated;
     int floor_reached;
+    unsigned long long steps;
+    unsigned long long wood_collected;
+    unsigned long long stone_collected;
+    unsigned long long medkits_collected;
+    int max_damage_dealt;
+    int max_damage_taken;
+    long long fastest_floor_seconds;
+    time_t floor_started_at;
 } AdventureStats;
 
 int generate_entities(EntityArray *array, char **cells,
