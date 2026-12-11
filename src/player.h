@@ -2,6 +2,7 @@
 #define PLAYER_H
 
 #include "utils.h"
+#include "stats.h"
 
 #define BASE_HP 100
 #define BASE_STAMINA 100
@@ -32,6 +33,7 @@ typedef struct Player {
     int x, y;
     int inventory[INVENTORY_SIZE];
     Equipment equipment[EQUIPMENT_SLOTS];
+    Stats stats;
 } Player;
 
 Player *create_player(char names[ITEM_COUNT][MAX_NAME_LEN]);
