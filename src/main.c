@@ -90,7 +90,7 @@ static int read_menu_choice(int *number, char *command) {
     return 1;
 }
 
-int main(void) {
+int main(int argc, char *argv[]) {
     char names[ITEM_COUNT][MAX_NAME_LEN] = {"Пусто", "Дерево", "Камень", "Семена", "Лопата", "Грабли", "Тяпка", "Телега", "Лейка", "Корзина"};
     Player *player = NULL;
     GameTime game_time = {START_DAY, START_HOUR};
@@ -100,6 +100,11 @@ int main(void) {
 
     init_console();
     load_items(names);
+    if (argc > 2) {
+        printf("Использование: %s [имя_файла_сохранения]\n", argv[0]);
+        return 1;
+    }
+    if (argc == 2) load_player(&player, &game_time, argv[1], &session_started_at);
 
     while (1) {
         show_menu(player);
