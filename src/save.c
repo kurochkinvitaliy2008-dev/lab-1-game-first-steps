@@ -5,6 +5,8 @@
 #include <time.h>
 
 #define SAVE_VERSION "FARM_SAVE_1"
+#define MAX_OFFLINE_SECONDS (24 * 60 * 60)
+#define GOLD_PER_OFFLINE_MINUTE 2
 
 static int read_line(FILE *file, char *buffer, size_t size) {
     if (!fgets(buffer, (int)size, file)) return 0;
@@ -162,7 +164,21 @@ int load_player(Player **player, GameTime *game_time,
     }
 
     time_t now = time(NULL);
-
+    double elapsed = difftime(now, temp->saved_at);
+    if (elapsed < 0) elapsed = 0;
+    if (elapsed > MAX_OFFLINE_SECONDS) elapsed = MAX_OFFLINE_SECONDS;
+    long long minutes = (long long)elapsed / 60;
+    long long income = minutes * GOLD_PER_OFFLINE_MINUTE;
+    if (income > 0) {
+        if (income > 2147483647LL - temp->gold)
+            temp->gold = 2147483647;
+        else
+            temp->gold += (int)income;
+        printf("Вы отсутствовали %lld минут. Ваша ферма заработала %lld золота!\n",
+               minutes, income);
+    } else {
+        puts("Офлайн-прогресс: прошло менее одной полной минуты.");
+    }
 
     free_player(player);
     *player = temp;
