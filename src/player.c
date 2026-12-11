@@ -1,4 +1,5 @@
 #include "player.h"
+#include "save.h"
 #include <stdio.h>
 #include <stdlib.h>
 #include <string.h>
@@ -26,6 +27,7 @@ Player *create_player(char names[ITEM_COUNT][MAX_NAME_LEN]) {
 
 void free_player(Player **player) {
     if (!player || !*player) return;
+    show_stats(*player);
     printf("Память структуры по адресу %p освобождена\n", (void *)*player);
     free(*player); *player = NULL;
 }
